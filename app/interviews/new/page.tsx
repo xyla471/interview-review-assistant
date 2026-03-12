@@ -253,6 +253,18 @@ function NewInterviewPageContent() {
   );
 
   useEffect(() => {
+    if (!notice) return;
+
+    const timer = window.setTimeout(() => {
+      setNotice(null);
+    }, 3000);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [notice]);
+
+  useEffect(() => {
     if (!urlId) return;
 
     const existing = getInterviewRecordById(urlId);
@@ -420,6 +432,30 @@ function NewInterviewPageContent() {
   return (
     <div className="min-h-screen bg-white text-zinc-950">
       <div className="mx-auto max-w-6xl px-5 sm:px-8">
+        {notice ? (
+          <div
+            className={`fixed right-4 top-4 z-50 max-w-xs rounded-2xl border px-4 py-3 text-sm shadow-lg sm:right-6 sm:top-6 ${
+              noticeType === "success"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : noticeType === "error"
+                  ? "border-red-200 bg-red-50 text-red-700"
+                  : "border-zinc-200 bg-white text-zinc-700"
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex-1">{notice}</div>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                className="ml-2 inline-flex h-5 w-5 items-center justify-center rounded-full text-xs text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600"
+                aria-label="关闭提示"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         <header className="flex flex-col gap-4 py-8 sm:flex-row sm:items-start sm:justify-between sm:py-10">
           <div className="min-w-0">
             <div className="flex items-center gap-3">
@@ -448,20 +484,6 @@ function NewInterviewPageContent() {
             </Link>
           </div>
         </header>
-
-        {notice ? (
-          <div
-            className={`mb-4 rounded-2xl border px-4 py-3 text-sm ${
-              noticeType === "success"
-                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                : noticeType === "error"
-                  ? "border-red-200 bg-red-50 text-red-700"
-                  : "border-zinc-200 bg-zinc-50 text-zinc-700"
-            }`}
-          >
-            {notice}
-          </div>
-        ) : null}
 
         <main className="pb-14 sm:pb-20">
           <div className="grid gap-4 sm:gap-6">

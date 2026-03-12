@@ -56,6 +56,16 @@ function createEmptyQuestion(): QuestionItem {
   };
 }
 
+function isQuestionEmpty(q: QuestionItem): boolean {
+  return (
+    q.questionContent.trim() === "" &&
+    q.answerPoints.trim() === "" &&
+    q.notes.trim() === "" &&
+    q.questionType === "其他" &&
+    q.score === 3
+  );
+}
+
 function mapQuickQuestionToItem(
   label: (typeof QUICK_QUESTIONS)[number],
 ): QuestionItem {
@@ -536,7 +546,12 @@ function NewInterviewPageContent() {
                     key={q}
                     type="button"
                     onClick={() =>
-                      setQuestions((prev) => [...prev, mapQuickQuestionToItem(q)])
+                      setQuestions((prev) => {
+                        if (prev.length === 1 && isQuestionEmpty(prev[0])) {
+                          return [mapQuickQuestionToItem(q)];
+                        }
+                        return [...prev, mapQuickQuestionToItem(q)];
+                      })
                     }
                     className="inline-flex items-center rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-700 shadow-sm transition hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-200 focus-visible:ring-offset-2"
                   >
@@ -669,7 +684,12 @@ function NewInterviewPageContent() {
                 <button
                   type="button"
                   onClick={() =>
-                    setQuestions((prev) => [...prev, createEmptyQuestion()])
+                    setQuestions((prev) => {
+                      if (prev.length === 1 && isQuestionEmpty(prev[0])) {
+                        return [createEmptyQuestion()];
+                      }
+                      return [...prev, createEmptyQuestion()];
+                    })
                   }
                   className="inline-flex h-11 items-center justify-center rounded-2xl border border-zinc-200 bg-white px-4 text-sm font-medium text-zinc-900 shadow-sm transition hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-2"
                 >

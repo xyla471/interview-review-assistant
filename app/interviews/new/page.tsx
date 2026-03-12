@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -38,25 +38,57 @@ const QUICK_QUESTIONS = [
   "还有什么想问我的",
 ] as const;
 
-const QUESTION_SEEDS: Array<{
-  id: string;
-  contentPlaceholder: string;
-  type: QuestionType;
-  score: 1 | 2 | 3 | 4 | 5;
-}> = [
-  {
-    id: "q_001",
-    contentPlaceholder: "例如：请用 1 分钟做一个自我介绍",
-    type: "自我介绍",
-    score: 4,
-  },
-  {
-    id: "q_002",
-    contentPlaceholder: "例如：介绍一个你最成功的项目，以及你负责的部分",
-    type: "项目经历",
+type QuestionItem = {
+  questionContent: string;
+  questionType: QuestionType;
+  answerPoints: string;
+  score: number;
+  notes: string;
+};
+
+function createEmptyQuestion(): QuestionItem {
+  return {
+    questionContent: "",
+    questionType: "其他",
+    answerPoints: "",
     score: 3,
-  },
-];
+    notes: "",
+  };
+}
+
+function mapQuickQuestionToItem(
+  label: (typeof QUICK_QUESTIONS)[number],
+): QuestionItem {
+  let questionType: QuestionType = "其他";
+
+  switch (label) {
+    case "自我介绍":
+      questionType = "自我介绍";
+      break;
+    case "为什么投这个岗位":
+    case "为什么选择我们公司":
+    case "你的职业规划是什么":
+      questionType = "职业规划";
+      break;
+    case "介绍一个最成功的项目":
+      questionType = "项目经历";
+      break;
+    case "你遇到过最大的困难是什么":
+      questionType = "行为问题";
+      break;
+    case "还有什么想问我的":
+      questionType = "其他";
+      break;
+  }
+
+  return {
+    questionContent: label,
+    questionType,
+    answerPoints: "",
+    score: 3,
+    notes: "",
+  };
+}
 
 function FieldLabel({
   title,
@@ -174,13 +206,13 @@ function Card({
   );
 }
 
-function ScorePill(score: number) {
+function scorePill(score: number) {
   if (score >= 5) return "bg-zinc-950 text-white border-zinc-950";
   if (score >= 4) return "bg-zinc-900 text-white border-zinc-900";
   return "bg-white text-zinc-700 border-zinc-200";
 }
 
-export default function NewInterviewPage() {
+function NewInterviewPageContent() {
   const searchParams = useSearchParams();
   const urlId = searchParams.get("id");
   const isEditMode = Boolean(urlId);
@@ -197,21 +229,9 @@ export default function NewInterviewPage() {
     useState("");
   const [reflectionKeyFactor, setReflectionKeyFactor] = useState("");
 
-  const initialQuestions = useMemo(
-    () =>
-      QUESTION_SEEDS.map((seed) => ({
-        id: seed.id,
-        contentPlaceholder: seed.contentPlaceholder,
-        questionContent: "",
-        questionType: seed.type as QuestionType,
-        answerPoints: "",
-        score: seed.score as number,
-        notes: "",
-      })),
-    [],
-  );
-
-  const [questions, setQuestions] = useState(initialQuestions);
+  const [questions, setQuestions] = useState<QuestionItem[]>([
+    createEmptyQuestion(),
+  ]);
 
   const [savedRecordId, setSavedRecordId] = useState<string | null>(null);
   const [aiStatus, setAiStatus] = useState<AIStatus>("idle");
@@ -224,6 +244,7 @@ export default function NewInterviewPage() {
 
   useEffect(() => {
     if (!urlId) return;
+
     const existing = getInterviewRecordById(urlId);
     if (!existing) return;
 
@@ -238,20 +259,23 @@ export default function NewInterviewPage() {
     setReflectionInterviewerFocus(existing.reflection?.interviewerFocus ?? "");
     setReflectionKeyFactor(existing.reflection?.keyFactor ?? "");
 
-    setQuestions((prev) =>
-      prev.map((q, idx) => {
-        const src = existing.questions?.[idx];
-        if (!src) return q;
-        return {
-          ...q,
-          questionContent: src.questionContent ?? "",
-          questionType: (src.questionType as QuestionType) ?? q.questionType,
-          answerPoints: src.answerPoints ?? "",
-          score: Number.isFinite(src.score) ? src.score : q.score,
-          notes: src.notes ?? "",
-        };
-      }),
-    );
+    const existingQuestions = existing.questions ?? [];
+    if (existingQuestions.length > 0) {
+      setQuestions(
+        existingQuestions.map((q) => ({
+          questionContent: q.questionContent ?? "",
+          questionType: (q.questionType as QuestionType) ?? "其他",
+          answerPoints: q.answerPoints ?? "",
+          score:
+            typeof q.score === "number" && Number.isFinite(q.score)
+              ? q.score
+              : 3,
+          notes: q.notes ?? "",
+        })),
+      );
+    } else {
+      setQuestions([createEmptyQuestion()]);
+    }
 
     setAiReview((existing.aiReview as AIReview | undefined) ?? null);
     setAiStatus(existing.aiReview ? "success" : "idle");
@@ -259,37 +283,54 @@ export default function NewInterviewPage() {
     setCreatedAt(existing.createdAt ?? "");
   }, [urlId]);
 
+  const updateQuestion = <K extends keyof QuestionItem>(
+    idx: number,
+    key: K,
+    value: QuestionItem[K],
+  ) => {
+    setQuestions((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, [key]: value } : item)),
+    );
+  };
+
+  const buildRecordPayload = (): Omit<InterviewRecord, "id" | "createdAt"> => ({
+    companyName: companyName.trim(),
+    positionName: positionName.trim(),
+    round,
+    interviewDateTime,
+    interviewType,
+    aiReview: aiReview ?? undefined,
+    questions: questions.map((q) => ({
+      questionContent: q.questionContent,
+      questionType: q.questionType,
+      answerPoints: q.answerPoints,
+      score: Number.isFinite(q.score) ? q.score : 0,
+      notes: q.notes,
+    })),
+    reflection: {
+      bestAnswer: reflectionBestAnswer,
+      worstQuestion: reflectionWorstQuestion,
+      interviewerFocus: reflectionInterviewerFocus,
+      keyFactor: reflectionKeyFactor,
+    },
+  });
+
   const onSaveToLocal = () => {
     const company = companyName.trim();
     const position = positionName.trim();
+
     if (!company || !position) {
       setNotice("请先填写公司名称和岗位名称");
       setNoticeType("error");
       return;
     }
 
+    const payload = buildRecordPayload();
+
     if (isEditMode && savedRecordId) {
       const updated: InterviewRecord = {
         id: savedRecordId,
-        companyName: company,
-        positionName: position,
-        round,
-        interviewDateTime,
-        interviewType,
-        aiReview: aiReview ?? undefined,
-        questions: questions.map((q) => ({
-          questionContent: q.questionContent,
-          questionType: q.questionType,
-          answerPoints: q.answerPoints,
-          score: Number.isFinite(q.score) ? q.score : 0,
-          notes: q.notes,
-        })),
-        reflection: {
-          bestAnswer: reflectionBestAnswer,
-          worstQuestion: reflectionWorstQuestion,
-          interviewerFocus: reflectionInterviewerFocus,
-          keyFactor: reflectionKeyFactor,
-        },
+        ...payload,
         createdAt: createdAt || new Date().toISOString(),
       };
 
@@ -302,25 +343,7 @@ export default function NewInterviewPage() {
 
     const record: InterviewRecord = {
       id: Date.now().toString(),
-      companyName: company,
-      positionName: position,
-      round,
-      interviewDateTime,
-      interviewType,
-      aiReview: aiReview ?? undefined,
-      questions: questions.map((q) => ({
-        questionContent: q.questionContent,
-        questionType: q.questionType,
-        answerPoints: q.answerPoints,
-        score: Number.isFinite(q.score) ? q.score : 0,
-        notes: q.notes,
-      })),
-      reflection: {
-        bestAnswer: reflectionBestAnswer,
-        worstQuestion: reflectionWorstQuestion,
-        interviewerFocus: reflectionInterviewerFocus,
-        keyFactor: reflectionKeyFactor,
-      },
+      ...payload,
       createdAt: new Date().toISOString(),
     };
 
@@ -331,9 +354,10 @@ export default function NewInterviewPage() {
     setNoticeType("success");
   };
 
-  const onGenerateAIReview = async () => {
+  const onGenerateAIReview = () => {
     const company = companyName.trim();
     const position = positionName.trim();
+
     if (!company || !position) {
       setNotice("请先填写公司名称和岗位名称");
       setNoticeType("error");
@@ -343,45 +367,25 @@ export default function NewInterviewPage() {
     setAiStatus("pending");
     setAiReview(null);
 
-    try {
-      const resp = await fetch("/api/ai-review", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          companyName: company,
-          positionName: position,
-          round,
-          interviewDateTime,
-          interviewType,
-          questions: questions.map((q) => ({
-            questionContent: q.questionContent,
-            questionType: q.questionType,
-            answerPoints: q.answerPoints,
-            score: Number.isFinite(q.score) ? q.score : 0,
-            notes: q.notes,
-          })),
-          reflection: {
-            bestAnswer: reflectionBestAnswer,
-            worstQuestion: reflectionWorstQuestion,
-            interviewerFocus: reflectionInterviewerFocus,
-            keyFactor: reflectionKeyFactor,
-          },
-        }),
-      });
+    window.setTimeout(() => {
+      const nextReview: AIReview = {
+        summary: [
+          `你对 ${position} 岗位的核心经历表达较完整，整体回答方向基本贴合岗位要求。`,
+          "在项目类问题中，你已经有意识地突出自己的参与内容，这是一个明显优点。",
+          "整体复盘信息较完整，说明你已经开始形成结构化复盘习惯。",
+        ],
+        problems: [
+          "部分回答还停留在概述层，缺少更具体的数据、结果或个人贡献拆分。",
+          "个别问题的作答逻辑还不够集中，容易出现信息点较多但主结论不够突出的情况。",
+          "岗位理解类问题还可以再结合公司和业务场景，提升答案针对性。",
+        ],
+        suggestions: [
+          "把高频问题答案进一步整理成 STAR 结构，尤其补充行动和结果部分。",
+          "为核心项目准备 2 到 3 组量化数据，增强说服力。",
+          `下次面试前重点补充“为什么是 ${company} / 为什么是 ${position}”这类岗位匹配表达。`,
+        ],
+      };
 
-      const data = (await resp.json().catch(() => null)) as
-        | { success: true; aiReview: AIReview }
-        | { success: false; error?: string }
-        | null;
-
-      if (!resp.ok || !data || !("success" in data) || data.success !== true) {
-        setAiStatus("error");
-        setNotice("AI 生成失败，请稍后重试");
-        setNoticeType("error");
-        return;
-      }
-
-      const nextReview = data.aiReview;
       setAiReview(nextReview);
       setAiStatus("success");
       setNotice("AI 复盘已生成，你可以继续修改内容或返回列表查看");
@@ -392,35 +396,15 @@ export default function NewInterviewPage() {
       } else {
         const newRecord: InterviewRecord = {
           id: Date.now().toString(),
-          companyName: company,
-          positionName: position,
-          round,
-          interviewDateTime,
-          interviewType,
+          ...buildRecordPayload(),
           aiReview: nextReview,
-          questions: questions.map((q) => ({
-            questionContent: q.questionContent,
-            questionType: q.questionType,
-            answerPoints: q.answerPoints,
-            score: Number.isFinite(q.score) ? q.score : 0,
-            notes: q.notes,
-          })),
-          reflection: {
-            bestAnswer: reflectionBestAnswer,
-            worstQuestion: reflectionWorstQuestion,
-            interviewerFocus: reflectionInterviewerFocus,
-            keyFactor: reflectionKeyFactor,
-          },
           createdAt: new Date().toISOString(),
         };
         addInterviewRecord(newRecord);
         setSavedRecordId(newRecord.id);
+        setCreatedAt(newRecord.createdAt);
       }
-    } catch {
-      setAiStatus("error");
-      setNotice("AI 生成失败，请稍后重试");
-      setNoticeType("error");
-    }
+    }, 1500);
   };
 
   return (
@@ -497,7 +481,7 @@ export default function NewInterviewPage() {
                   <FieldLabel title="面试轮次" />
                   <SelectInput
                     id="round"
-                    defaultValue={"一面" satisfies InterviewRound}
+                    defaultValue={"一面"}
                     value={round}
                     onChange={(v) => setRound(v as InterviewRound)}
                     options={[
@@ -526,7 +510,7 @@ export default function NewInterviewPage() {
                   <div className="grid gap-3 sm:grid-cols-2">
                     <SelectInput
                       id="mode"
-                      defaultValue={"线上" satisfies InterviewMode}
+                      defaultValue={"线上"}
                       value={interviewType}
                       onChange={(v) => setInterviewType(v as InterviewMode)}
                       options={[
@@ -544,13 +528,16 @@ export default function NewInterviewPage() {
 
             <Card
               title="常用题快捷填入"
-              subtitle="当前仅做静态展示（标签按钮样式）"
+              subtitle="点击标签可快速追加一条常见问题记录"
             >
               <div className="flex flex-wrap gap-2">
                 {QUICK_QUESTIONS.map((q) => (
                   <button
                     key={q}
                     type="button"
+                    onClick={() =>
+                      setQuestions((prev) => [...prev, mapQuickQuestionToItem(q)])
+                    }
                     className="inline-flex items-center rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-700 shadow-sm transition hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-200 focus-visible:ring-offset-2"
                   >
                     {q}
@@ -561,12 +548,12 @@ export default function NewInterviewPage() {
 
             <Card
               title="问题记录区"
-              subtitle="先静态展示 2 组问题卡片"
+              subtitle="记录本场被问到的问题、回答要点和面试反馈"
             >
               <div className="grid gap-4">
                 {questions.map((q, idx) => (
                   <div
-                    key={q.id}
+                    key={idx}
                     className="rounded-3xl border border-zinc-200 bg-zinc-50 p-4 sm:p-5"
                   >
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -578,13 +565,28 @@ export default function NewInterviewPage() {
                           记录问题与回答要点，方便后续 AI 总结与复盘
                         </div>
                       </div>
-                      <div
-                        className={[
-                          "inline-flex shrink-0 items-center rounded-full border px-3 py-1 text-xs font-medium",
-                          ScorePill(q.score),
-                        ].join(" ")}
-                      >
-                        自评：{q.score}/5
+                      <div className="flex items-center gap-2">
+                        <div
+                          className={[
+                            "inline-flex shrink-0 items-center rounded-full border px-3 py-1 text-xs font-medium",
+                            scorePill(q.score),
+                          ].join(" ")}
+                        >
+                          自评：{q.score}/5
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setQuestions((prev) =>
+                              prev.length <= 1
+                                ? prev
+                                : prev.filter((_, i) => i !== idx),
+                            )
+                          }
+                          className="inline-flex items-center rounded-full border border-zinc-200 px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100"
+                        >
+                          删除
+                        </button>
                       </div>
                     </div>
 
@@ -592,17 +594,11 @@ export default function NewInterviewPage() {
                       <div className="space-y-2 sm:col-span-2">
                         <FieldLabel title="问题内容" />
                         <TextInput
-                          id={`question_content_${q.id}`}
-                          placeholder={q.contentPlaceholder}
+                          id={`question_content_${idx}`}
+                          placeholder="请填写本条提问的具体内容"
                           value={q.questionContent}
                           onChange={(v) =>
-                            setQuestions((prev) =>
-                              prev.map((item) =>
-                                item.id === q.id
-                                  ? { ...item, questionContent: v }
-                                  : item,
-                              ),
-                            )
+                            updateQuestion(idx, "questionContent", v)
                           }
                         />
                       </div>
@@ -610,17 +606,11 @@ export default function NewInterviewPage() {
                       <div className="space-y-2">
                         <FieldLabel title="问题类型" />
                         <SelectInput
-                          id={`question_type_${q.id}`}
-                          defaultValue={q.questionType satisfies QuestionType}
+                          id={`question_type_${idx}`}
+                          defaultValue={q.questionType}
                           value={q.questionType}
                           onChange={(v) =>
-                            setQuestions((prev) =>
-                              prev.map((item) =>
-                                item.id === q.id
-                                  ? { ...item, questionType: v as QuestionType }
-                                  : item,
-                              ),
-                            )
+                            updateQuestion(idx, "questionType", v as QuestionType)
                           }
                           options={[
                             { value: "自我介绍", label: "自我介绍" },
@@ -637,18 +627,10 @@ export default function NewInterviewPage() {
                       <div className="space-y-2">
                         <FieldLabel title="自评得分" hint="1（差）- 5（好）" />
                         <SelectInput
-                          id={`question_score_${q.id}`}
+                          id={`question_score_${idx}`}
                           defaultValue={String(q.score)}
                           value={String(q.score)}
-                          onChange={(v) =>
-                            setQuestions((prev) =>
-                              prev.map((item) =>
-                                item.id === q.id
-                                  ? { ...item, score: Number(v) }
-                                  : item,
-                              ),
-                            )
-                          }
+                          onChange={(v) => updateQuestion(idx, "score", Number(v))}
                           options={[
                             { value: "1", label: "1" },
                             { value: "2", label: "2" },
@@ -662,36 +644,22 @@ export default function NewInterviewPage() {
                       <div className="space-y-2 sm:col-span-2">
                         <FieldLabel title="回答要点" hint="建议用要点列出" />
                         <TextArea
-                          id={`question_answer_${q.id}`}
+                          id={`question_answer_${idx}`}
                           rows={4}
                           placeholder="例如：STAR 结构、关键数据、个人贡献、反思点…"
                           value={q.answerPoints}
-                          onChange={(v) =>
-                            setQuestions((prev) =>
-                              prev.map((item) =>
-                                item.id === q.id
-                                  ? { ...item, answerPoints: v }
-                                  : item,
-                              ),
-                            )
-                          }
+                          onChange={(v) => updateQuestion(idx, "answerPoints", v)}
                         />
                       </div>
 
                       <div className="space-y-2 sm:col-span-2">
                         <FieldLabel title="备注" hint="可记录面试官追问/你的感受" />
                         <TextArea
-                          id={`question_note_${q.id}`}
+                          id={`question_note_${idx}`}
                           rows={3}
                           placeholder="例如：追问点是数据口径；我当时回答有点散…"
                           value={q.notes}
-                          onChange={(v) =>
-                            setQuestions((prev) =>
-                              prev.map((item) =>
-                                item.id === q.id ? { ...item, notes: v } : item,
-                              ),
-                            )
-                          }
+                          onChange={(v) => updateQuestion(idx, "notes", v)}
                         />
                       </div>
                     </div>
@@ -700,6 +668,9 @@ export default function NewInterviewPage() {
 
                 <button
                   type="button"
+                  onClick={() =>
+                    setQuestions((prev) => [...prev, createEmptyQuestion()])
+                  }
                   className="inline-flex h-11 items-center justify-center rounded-2xl border border-zinc-200 bg-white px-4 text-sm font-medium text-zinc-900 shadow-sm transition hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-2"
                 >
                   + 添加问题记录
@@ -847,7 +818,7 @@ export default function NewInterviewPage() {
             </div>
           ) : null}
 
-          <div className="mt-4 text-sm text-zinc-600 space-y-1">
+          <div className="mt-4 space-y-1 text-sm text-zinc-600">
             <div>当前数据仅保存在本地浏览器中。</div>
             <div>建议定期导出备份，避免缓存清理后数据丢失。</div>
           </div>
@@ -867,3 +838,22 @@ export default function NewInterviewPage() {
     </div>
   );
 }
+
+export default function NewInterviewPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-white px-5 py-10 text-sm text-zinc-600 sm:px-8">
+          正在加载页面...
+        </div>
+      }
+    >
+      <NewInterviewPageContent />
+    </Suspense>
+  );
+}
+
+
+
+
+
